@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sequence Memory </title>
+<style>
+    :root {
+        --bg: #121212;
+        --fg: #ffffff;
+        --accent: #00bcd4;
+        --btn: #444;
+        --btn-hover: #555;
+        --btn-light: #f1c40f;
+        --shadow: rgba(0, 0, 0, 0.4);
+    }
+    body {
+        font-family: "Poppins", sans-serif;
+        background-color: var(--bg);
+        color: var(--fg);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        margin: 0;
+        padding: 20px;
+        box-sizing: border-box;
+        transition: background 0.4s ease, color 0.4s ease;
+    }
+    h1 {
+        font-size: 2em;
+        margin-bottom: 10px;
+        text-align: center;
+    }
+    .info {
+        text-align: center;
+        margin-bottom: 10px;
+        font-size: 1.1em;
+    }
+    .board {
+        display: grid;
+        gap: 10px;
+        padding: 20px;
+        background-color: #222;
+        border-radius: 12px;
+        box-shadow: 0 0 20px var(--shadow);
+        transition: all 0.4s ease;
+    }
+    .btn {
+        background-color: var(--btn);
+        border: 2px solid transparent;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: all 0.25s ease;
+        aspect-ratio: 1 / 1;
+    }
+    .btn:hover {
+        background-color: var(--btn-hover);
+    }
+    .btn.light {
+        background-color: var(--btn-light);
+        box-shadow: 0 0 25px var(--btn-light);
+        transform: scale(1.05);
+    }
+    .visible-grid .btn {
+        border-color: rgba(255,255,255,0.2);
+    }
+    .controls {
+        margin-top: 15px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+    }
+    button.control-btn {
+        background-color: var(--accent);
+        color: white;
+        border: none;
+        padding: 10px 20px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 16px;
+        transition: 0.3s;
+    }
+    button.control-btn:hover {
+        background-color: #00d4ff;
+    }
+    button.control-btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+    #status {
+        margin-top: 5px;
+        font-size: 1em;
+        opacity: 0.8;
+        text-align: center;
+    }
+</style>
+</head>
+<body>
+    <h1>Sequence Memory </h1>
+    <div class="info">
+        Level: <span id="level">1</span> |
+        Grid: <span id="gridSize">3x3</span> |
+        Score: <span id="score">0</span>
+    </div>
+    <div id="board" class="board visible-grid"></div>
+    <div id="status">Click Start to begin!</div>
+    <div class="controls">
+        <button id="startBtn" class="control-btn">Start</button>
+        <button id="quitBtn" class="control-btn">Quit</button>
+        <button id="gridModeBtn" class="control-btn">Grid: Visible</button>
+        <button id="soundBtn" class="control-btn">Sound: On</button>
+    </div>
+
+<script>
+const boardEl = document.getElementById('board');
+const startBtn = document.getElementById('startBtn');
+const quitBtn = document.getElementById('quitBtn');
+const gridModeBtn = document.getElementById('gridModeBtn');
+const soundBtn = document.getElementById('soundBtn');
+const levelEl = document.getElementById('level');
+const gridSizeEl = document.getElementById('gridSize');
+const scoreEl = document.getElementById('score');
+const statusEl = document.getElementById('status');
+
+let buttons = [];
+let sequence = [];
+let playerSequence = [];
+let level = 1;
+let score = 0;
+let currentGridSize = 3;
+let gameActive = false;
+let playingSequence = false;
+let soundOn = true;
+let visibleGrid = true;
+let totalButtons = 9;
+const frequencies = [196, 220, 246, 261, 293, 329, 349, 392, 440, 493, 523, 587, 659];
+
+function playSound(index) {
+    if (!soundOn) return;
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value = frequencies[index % frequencies.length];
+    gain.gain.setValueAtTime(0.2, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.2);
+}
+
+function updateDisplay() {
+    levelEl.textContent = level;
+    gridSizeEl.textContent = `${currentGridSize}x${currentGridSize}`;
+    scoreEl.textContent = score;
+}
+
+function createBoard(size) {
+    boardEl.innerHTML = '';
+    boardEl.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+    boardEl.style.gridTemplateRows = `repeat(${size}, 1fr)`;
+    const boardSize = Math.min(window.innerWidth, 400);
+    boardEl.style.width = `${boardSize}px`;
+    boardEl.style.height = `${boardSize}px`;
+
+    buttons = [];
+    for (let i = 0; i < size * size; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'btn';
+        btn.dataset.index = i;
+        btn.addEventListener('click', () => handlePlayerClick(i));
+        boardEl.appendChild(btn);
+        buttons.push(btn);
+    }
+    totalButtons = size * size;
+}
+
+function highlightButton(index) {
+    const btn = buttons[index];
+    if (!btn) return;
+    btn.classList.add('light');
+    playSound(index);
+    setTimeout(() => btn.classList.remove('light'), 300);
+}
+
+function playSequence() {
+    playingSequence = true;
+    playerSequence = [];
+    statusEl.textContent = 'Watch carefully...';
+    let i = 0;
+    const interval = setInterval(() => {
+        highlightButton(sequence[i]);
+        i++;
+        if (i >= sequence.length) {
+            clearInterval(interval);
+            setTimeout(() => {
+                playingSequence = false;
+                statusEl.textContent = 'Your turn! Repeat the pattern.';
+            }, 500);
+        }
+    }, 600);
+}
+
+function nextLevel() {
+    score += level * 10;
+    level++;
+    updateDisplay();
+
+    // Expand grid at level 20, 40, 60...
+    if (level % 20 === 1 && level > 1) {
+        currentGridSize++;
+        createBoard(currentGridSize);
+        statusEl.textContent = `Grid expanded to ${currentGridSize}x${currentGridSize}!`;
+        setTimeout(playSequence, 1500);
+        return;
+    }
+
+    // Add next step to pattern
+    sequence.push(Math.floor(Math.random() * totalButtons));
+    setTimeout(playSequence, 1000);
+}
+
+function gameOver() {
+    gameActive = false;
+    playingSequence = false;
+    statusEl.textContent = `Game Over! Level ${level}, Score ${score}. Click Start to play again.`;
+    startBtn.textContent = 'Restart';
+    startBtn.disabled = false;
+}
+
+function handlePlayerClick(index) {
+    if (!gameActive || playingSequence) return;
+    highlightButton(index);
+    playerSequence.push(index);
+
+    const step = playerSequence.length - 1;
+    if (playerSequence[step] !== sequence[step]) return gameOver();
+
+    if (playerSequence.length === sequence.length) setTimeout(nextLevel, 800);
+}
+
+function startGame() {
+    init();
+    sequence.push(Math.floor(Math.random() * totalButtons));
+    gameActive = true;
+    startBtn.disabled = true;
+    playSequence();
+}
+
+function quitGame() {
+    gameActive = false;
+    playingSequence = false;
+    sequence = [];
+    playerSequence = [];
+    statusEl.textContent = 'Game quit. Click Start to begin again.';
+    startBtn.textContent = 'Start';
+    startBtn.disabled = false;
+}
+
+function init() {
+    sequence = [];
+    playerSequence = [];
+    level = 1;
+    score = 0;
+    currentGridSize = 3;
+    updateDisplay();
+    createBoard(currentGridSize);
+    statusEl.textContent = 'Memorize the sequence!';
+}
+
+startBtn.addEventListener('click', startGame);
+quitBtn.addEventListener('click', quitGame);
+gridModeBtn.addEventListener('click', () => {
+    visibleGrid = !visibleGrid;
+    boardEl.classList.toggle('visible-grid', visibleGrid);
+    gridModeBtn.textContent = `Grid: ${visibleGrid ? 'Visible' : 'Minimal'}`;
+});
+soundBtn.addEventListener('click', () => {
+    soundOn = !soundOn;
+    soundBtn.textContent = `Sound: ${soundOn ? 'On' : 'Off'}`;
+});
+window.addEventListener('resize', () => createBoard(currentGridSize));
+
+init();
+</script>
+</body>
+</html>
